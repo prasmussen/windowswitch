@@ -7,13 +7,16 @@ final class SwitcherModel: ObservableObject {
 }
 
 enum SwitcherLayout {
-    static let width: CGFloat = 560
-    static let rowHeight: CGFloat = 44
-    static let padding: CGFloat = 8
-    static let maxVisibleRows = 12
+    static let width: CGFloat = 640
+    static let iconSize: CGFloat = 96
+    static let rowHeight: CGFloat = iconSize + 12
+    static let padding: CGFloat = 12
+    static let cornerRadius: CGFloat = 30
+    static let rowCornerRadius: CGFloat = cornerRadius - padding
 
-    static func size(forRowCount count: Int) -> NSSize {
-        let rows = CGFloat(min(count, maxVisibleRows))
+    static func size(forRowCount count: Int, maxHeight: CGFloat) -> NSSize {
+        let fittingRows = max(1, Int((maxHeight * 0.85 - padding * 2) / rowHeight))
+        let rows = CGFloat(min(count, fittingRows))
         return NSSize(width: width, height: rows * rowHeight + padding * 2)
     }
 }
@@ -39,28 +42,48 @@ struct SwitcherView: View {
             .onChange(of: model.selectedIndex) { _, index in proxy.scrollTo(index) }
         }
         .frame(width: SwitcherLayout.width)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .switcherBackground()
     }
 
     private func row(_ window: SwitchableWindow, isSelected: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 14) {
             if let icon = window.app.icon {
-                Image(nsImage: icon).resizable().frame(width: 28, height: 28)
+                Image(nsImage: icon).resizable().frame(width: SwitcherLayout.iconSize, height: SwitcherLayout.iconSize)
             }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(window.displayTitle).lineLimit(1).truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(window.displayTitle)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .lineLimit(2)
+                    .truncationMode(.middle)
                 Text(window.app.localizedName ?? "")
-                    .font(.caption)
-                    .foregroundStyle(isSelected ? .white.opacity(0.8) : .secondary)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color(nsColor: .labelColor).opacity(0.65))
             }
             Spacer(minLength: 0)
             if window.isMinimized {
-                Image(systemName: "minus.circle").foregroundStyle(.secondary)
+                Image(systemName: "minus.circle").font(.title3).foregroundStyle(.secondary)
             }
         }
-        .foregroundStyle(isSelected ? .white : .primary)
         .padding(.horizontal, 10)
         .frame(height: SwitcherLayout.rowHeight)
-        .background(isSelected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .background(
+            isSelected ? Color.primary.opacity(0.14) : .clear,
+            in: RoundedRectangle(cornerRadius: SwitcherLayout.rowCornerRadius, style: .continuous)
+        )
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func switcherBackground() -> some View {
+        let shape = RoundedRectangle(cornerRadius: SwitcherLayout.cornerRadius, style: .continuous)
+        // Opaque-ish backing keeps text legible over busy content behind the glass.
+        let backing = background(Color(nsColor: .windowBackgroundColor).opacity(0.55), in: shape)
+        if #available(macOS 26, *) {
+            backing.glassEffect(.regular, in: shape)
+        } else {
+            backing.background(.thickMaterial, in: shape)
+        }
     }
 }

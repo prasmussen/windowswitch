@@ -9,6 +9,7 @@ final class SwitcherController {
     private var hotKeys: [HotKey] = []
     private var escapeHotKey: HotKey?
     private var modifierMonitors: [Any] = []
+    private var repeatTimer: Timer?
 
     init() {
         panel = NSPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
@@ -23,14 +24,18 @@ final class SwitcherController {
             self?.commit()
         })
 
-        hotKeys = [
-            HotKey(keyCode: kVK_Tab, modifiers: optionKey) { [weak self] in self?.step(1) },
-            HotKey(keyCode: kVK_Tab, modifiers: optionKey | shiftKey) { [weak self] in self?.step(-1) },
-        ]
+        hotKeys = Self.keysAboveTab.flatMap { keyCode in [
+            HotKey(keyCode: keyCode, modifiers: cmdKey, onRelease: { [weak self] in self?.stopRepeating() }) { [weak self] in
+                self?.pressStep(1)
+            },
+            HotKey(keyCode: keyCode, modifiers: cmdKey | shiftKey, onRelease: { [weak self] in self?.stopRepeating() }) { [weak self] in
+                self?.pressStep(-1)
+            },
+        ] }
 
         let onFlagsChanged: (NSEvent) -> Void = { [weak self] event in
             MainActor.assumeIsolated {
-                if !event.modifierFlags.contains(.option) { self?.commit() }
+                if !event.modifierFlags.contains(.command) { self?.commit() }
             }
         }
         modifierMonitors = [
@@ -39,12 +44,38 @@ final class SwitcherController {
         ]
     }
 
+    // The key left of 1 is ISO_Section on ISO keyboards and ANSI_Grave on ANSI; the reported keyboard type is unreliable.
+    private static let keysAboveTab = [kVK_ISO_Section, kVK_ANSI_Grave]
+
     private var isShowing: Bool { panel.isVisible }
 
-    private func step(_ delta: Int) {
+    private func pressStep(_ delta: Int) {
+        step(delta, wraps: true)
+        startRepeating(delta)
+    }
+
+    private func step(_ delta: Int, wraps: Bool) {
         guard isShowing else { return show(stepping: delta) }
         let count = model.windows.count
-        model.selectedIndex = (model.selectedIndex + delta + count) % count
+        let next = model.selectedIndex + delta
+        model.selectedIndex = wraps ? (next + count) % count : min(max(next, 0), count - 1)
+    }
+
+    private func startRepeating(_ delta: Int) {
+        stopRepeating()
+        guard isShowing else { return }
+        repeatTimer = Timer.scheduledTimer(withTimeInterval: NSEvent.keyRepeatDelay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.repeatTimer = Timer.scheduledTimer(withTimeInterval: NSEvent.keyRepeatInterval, repeats: true) { _ in
+                    MainActor.assumeIsolated { self?.step(delta, wraps: false) }
+                }
+            }
+        }
+    }
+
+    private func stopRepeating() {
+        repeatTimer?.invalidate()
+        repeatTimer = nil
     }
 
     private func show(stepping delta: Int) {
@@ -54,15 +85,15 @@ final class SwitcherController {
         model.selectedIndex = delta > 0 ? min(1, windows.count - 1) : windows.count - 1
 
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        let size = SwitcherLayout.size(forRowCount: windows.count)
         if let visible = screen?.visibleFrame {
+            let size = SwitcherLayout.size(forRowCount: windows.count, maxHeight: visible.height)
             panel.setFrame(NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
                                   width: size.width, height: size.height), display: true)
         }
         panel.orderFrontRegardless()
-        escapeHotKey = HotKey(keyCode: kVK_Escape, modifiers: optionKey) { [weak self] in self?.dismiss() }
+        escapeHotKey = HotKey(keyCode: kVK_Escape, modifiers: cmdKey) { [weak self] in self?.dismiss() }
 
-        if !NSEvent.modifierFlags.contains(.option) { commit() }
+        if !NSEvent.modifierFlags.contains(.command) { commit() }
     }
 
     private func commit() {
@@ -73,6 +104,7 @@ final class SwitcherController {
     }
 
     private func dismiss() {
+        stopRepeating()
         panel.orderOut(nil)
         escapeHotKey?.unregister()
         escapeHotKey = nil

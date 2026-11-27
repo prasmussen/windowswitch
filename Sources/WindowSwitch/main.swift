@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: "WindowSwitch")
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "WindowSwitch — ⌥⇥", action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "WindowSwitch — ⌘'", action: nil, keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
